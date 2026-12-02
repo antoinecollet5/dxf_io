@@ -16,6 +16,7 @@ from dxf_io import (
     diagnose_mesh,
     dxf_to_manifold_meshes,
     parse_dxf_fast,
+    repair_mesh,
     write_dxf_fast,
 )
 
@@ -240,7 +241,9 @@ class TestWriteFormat:
 
 class TestComponents:
     def test_split(self) -> None:
-        meshes = dxf_to_manifold_meshes(TWO_PARTS, use_pyvista=False)
+        meshes = dxf_to_manifold_meshes(
+            TWO_PARTS, use_pyvista=False, min_face_count=1, repair=False
+        )
         assert [type(m) for m in meshes] == [MeshWithAttributes] * 2
         assert sorted(m.n_faces for m in meshes) == [1, 2]
         for m in meshes:
@@ -248,11 +251,15 @@ class TestComponents:
             assert m.n_components == 1
 
     def test_diagnose(self) -> None:
-        mesh = dxf_to_manifold_meshes(_dxf(SQUARE), use_pyvista=False)[0]
+        mesh = dxf_to_manifold_meshes(
+            _dxf(SQUARE), use_pyvista=False, min_face_count=1, repair=False
+        )[0]
         info = diagnose_mesh(mesh)
         assert info["n_points"] == 4
         assert info["n_faces"] == 2
         assert info["bounds"]["x"] == (0.0, 1.0)
+        assert info["n_boundary_edges"] == 4
+        assert not info["is_watertight"]
 
     def test_split_many_components_matches_masks(self) -> None:
         # Interleave the vertices of many components to exercise the renumbering.
@@ -264,7 +271,7 @@ class TestComponents:
         inverse = np.argsort(perm)
         text = write_dxf_fast(points, inverse[tris])
         data = parse_dxf_fast(text)
-        meshes = dxf_to_manifold_meshes(text, use_pyvista=False)
+        meshes = dxf_to_manifold_meshes(text, use_pyvista=False, min_face_count=1, repair=False)
         assert len(meshes) == n
         labels = data["labels"]
         for cid, mesh in enumerate(meshes):
@@ -279,8 +286,9 @@ class TestComponents:
         assert info["n_points"] == 0
         assert np.isnan(info["bounds"]["x"][0])
 
-    def test_empty_file_has_no_components(self) -> None:
-        assert dxf_to_manifold_meshes(_dxf(), use_pyvista=False) == []
+    def test_empty_file_raises(self) -> None:
+        with pytest.raises(ValueError, match="No SOLID"):
+            dxf_to_manifold_meshes(_dxf(), use_pyvista=False)
 
     def test_empty_mesh_properties(self) -> None:
         mesh = MeshWithAttributes(np.zeros((0, 3)), np.zeros((0, 3), dtype=int))
@@ -316,7 +324,7 @@ class TestWriting:
 
 def test_pyvista_optional() -> None:
     pv = pytest.importorskip("pyvista")
-    (poly,) = dxf_to_manifold_meshes(_dxf(SQUARE), use_pyvista=True)
+    (poly,) = dxf_to_manifold_meshes(_dxf(SQUARE), use_pyvista=True, min_face_count=1, repair=False)
     assert isinstance(poly, pv.PolyData)
     assert poly.n_cells == 2
 
@@ -334,6 +342,110 @@ def test_pyvista_conversion_keeps_data() -> None:
     assert poly.n_points == 4
     np.testing.assert_array_equal(poly.point_data["id"], np.arange(4))
     assert diagnose_mesh(poly)["n_faces"] == 2
+
+
+def _tetra(offset: float = 0.0, gap: bool = False) -> MeshWithAttributes:
+    pts = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=float)
+    pts[:, 0] += offset
+    faces = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
+    return MeshWithAttributes(pts, faces[:3] if gap else faces)
+
+
+def _as_dxf(*meshes: MeshWithAttributes) -> str:
+    pts, faces, shift = [], [], 0
+    for m in meshes:
+        pts.append(m.points)
+        faces.append(m.faces + shift)
+        shift += m.n_points
+    return write_dxf_fast(np.vstack(pts), np.vstack(faces))
+
+
+class TestRepair:
+    def test_diagnose_closed(self) -> None:
+        info = diagnose_mesh(_tetra())
+        assert info["is_manifold"]
+        assert info["is_watertight"]
+        assert info["n_boundary_edges"] == info["n_non_manifold_edges"] == 0
+
+    def test_diagnose_open(self) -> None:
+        info = diagnose_mesh(_tetra(gap=True))
+        assert info["n_boundary_edges"] == 3
+        assert not info["is_watertight"]
+        assert not info["is_manifold"]
+
+    def test_manifold_mesh_is_untouched(self) -> None:
+        mesh = _tetra()
+        assert repair_mesh(mesh) is mesh
+
+    def test_per_component_diagnosis_matches_whole_mesh(self) -> None:
+        text = _as_dxf(_tetra(), _tetra(5.0, gap=True))
+        meshes = dxf_to_manifold_meshes(text, use_pyvista=False, repair=False, min_face_count=1)
+        assert [m.n_faces for m in meshes] == [4, 3]
+        assert diagnose_mesh(meshes[0])["is_manifold"]
+        assert diagnose_mesh(meshes[1])["n_boundary_edges"] == 3
+
+    def test_repair_fills_holes(self) -> None:
+        text = _as_dxf(_tetra(gap=True))
+        (mesh,) = dxf_to_manifold_meshes(text, use_pyvista=False, min_face_count=1)
+        assert diagnose_mesh(mesh)["is_manifold"]
+        assert mesh.n_faces == 4
+
+    def test_no_repair_keeps_holes(self) -> None:
+        text = _as_dxf(_tetra(gap=True))
+        (mesh,) = dxf_to_manifold_meshes(text, use_pyvista=False, repair=False, min_face_count=1)
+        assert not diagnose_mesh(mesh)["is_manifold"]
+
+    def test_repair_non_manifold_edge(self) -> None:
+        # Two tetrahedra touching along the edge 2-3, which 4 triangles share.
+        pts = np.array(
+            [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 1, 1], [-1, 0, 0]], dtype=float
+        )
+        t1 = np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]])
+        t2 = np.array([[2, 4, 3], [2, 3, 5], [2, 5, 4], [3, 4, 5]])
+        mesh = MeshWithAttributes(pts, np.vstack([t1, t2]))
+        info = diagnose_mesh(mesh)
+        assert info["is_watertight"]
+        assert info["n_non_manifold_edges"] == 1
+        fixed = repair_mesh(mesh, min_face_count=1)
+        assert diagnose_mesh(fixed)["is_manifold"]
+
+    def test_repair_drops_small_pieces(self) -> None:
+        loose = MeshWithAttributes(np.eye(3) + 20.0, np.array([[0, 1, 2]]))
+        text = _as_dxf(_tetra(gap=True), loose)
+        meshes = dxf_to_manifold_meshes(text, use_pyvista=False, min_face_count=3)
+        assert [m.n_faces for m in meshes] == [4]
+
+    def test_repair_large_hole(self) -> None:
+        n = 400  # beyond the ear clipping limit: filled with a centroid fan
+        angle = 2 * np.pi * np.arange(n) / n
+        pts = np.vstack([[0, 0, 1], np.c_[np.cos(angle), np.sin(angle), np.zeros(n)]])
+        faces = np.c_[np.zeros(n, dtype=int), 1 + np.arange(n), 1 + (np.arange(n) + 1) % n]
+        fixed = repair_mesh(MeshWithAttributes(pts, faces), min_face_count=1)
+        assert diagnose_mesh(fixed)["is_manifold"]
+        assert fixed.n_faces == 2 * n
+
+    def test_small_components_are_discarded_and_logged(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import logging
+
+        text = _as_dxf(_tetra(), MeshWithAttributes(np.eye(3) + 20.0, np.array([[0, 1, 2]])))
+        with caplog.at_level(logging.INFO):
+            meshes = dxf_to_manifold_meshes(
+                text, use_pyvista=False, repair=False, logger=logging.getLogger("t")
+            )
+        assert len(meshes) == 1
+        assert meshes[0].n_faces == 4
+        assert "Found 2 connected components" in caplog.text
+        assert "Issue with #" in caplog.text
+
+    def test_sorted_by_decreasing_face_count(self) -> None:
+        big = MeshWithAttributes(
+            np.array([[9, 0, 0], [10, 0, 0], [10, 1, 0], [9, 1, 0], [9.5, 0.5, 1]], dtype=float),
+            np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4], [3, 0, 4], [0, 2, 1], [0, 3, 2]]),
+        )
+        meshes = dxf_to_manifold_meshes(_as_dxf(_tetra(), big), use_pyvista=False, repair=False)
+        assert [m.n_faces for m in meshes] == [6, 4]
 
 
 def test_version() -> None:

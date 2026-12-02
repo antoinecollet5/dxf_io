@@ -3,6 +3,8 @@
 //! The Python-facing API lives at the bottom of this file; everything above is plain
 //! Rust so that it can be unit-tested without an interpreter.
 
+mod repair;
+
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
@@ -639,6 +641,30 @@ fn write_dxf_file(
     Ok(())
 }
 
+type RepairedArrays<'py> = (Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<i64>>);
+
+/// Make a triangle mesh manifold: drop degenerate, duplicated and non-manifold triangles
+/// and pieces of fewer than `min_faces` triangles, then fill the holes.
+///
+/// Returns the new ``(points, faces)``; the vertices created to fill holes come last.
+#[pyfunction]
+#[pyo3(signature = (points, faces, min_faces = 4))]
+fn repair_mesh<'py>(
+    py: Python<'py>,
+    points: PyReadonlyArray2<'_, f64>,
+    faces: PyReadonlyArray2<'_, i64>,
+    min_faces: usize,
+) -> PyResult<RepairedArrays<'py>> {
+    let (pts, fcs) = views(&points, &faces)?;
+    let (new_points, new_faces) = py.detach(|| repair::repair(pts, fcs, min_faces));
+    let shape_err = |e: ndarray::ShapeError| PyValueError::new_err(e.to_string());
+    let n_points = new_points.len() / 3;
+    let n_faces = new_faces.len() / 3;
+    let points = Array2::from_shape_vec((n_points, 3), new_points).map_err(shape_err)?;
+    let faces = Array2::from_shape_vec((n_faces, 3), new_faces).map_err(shape_err)?;
+    Ok((points.into_pyarray(py), faces.into_pyarray(py)))
+}
+
 /// The module holds no global state, so it is safe on free-threaded Python builds.
 #[pymodule(gil_used = false)]
 fn _dxf_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -646,6 +672,7 @@ fn _dxf_io(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(parse_dxf_file, m)?)?;
     m.add_function(wrap_pyfunction!(write_dxf_string, m)?)?;
     m.add_function(wrap_pyfunction!(write_dxf_file, m)?)?;
+    m.add_function(wrap_pyfunction!(repair_mesh, m)?)?;
     Ok(())
 }
 

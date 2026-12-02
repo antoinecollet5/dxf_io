@@ -41,7 +41,7 @@ def _(Path, np, tempfile, write_dxf_fast):
 
 @app.cell
 def _(dxf_file, dxf_to_manifold_meshes, mo):
-    parts = dxf_to_manifold_meshes(dxf_file, use_pyvista=False)
+    parts = dxf_to_manifold_meshes(dxf_file, use_pyvista=False, repair=False, min_face_count=1)
     component = mo.ui.slider(0, len(parts) - 1, value=0, label="Component")
     component
     return component, parts

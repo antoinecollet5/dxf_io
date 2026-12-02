@@ -41,12 +41,33 @@ Installing from source requires a `Rust toolchain <https://rustup.rs>`_.
     print(mesh["points"].shape, mesh["faces"].shape)
 
     # One mesh per connected component (pyvista.PolyData if PyVista is installed).
+    # Non-manifold components are repaired.
     parts = dxf_to_manifold_meshes("model.dxf", use_pyvista=False)
     for part in parts:
         print(part.n_points, part.n_faces)
 
     # Write a triangle mesh (to a file, or to a string when no file is given).
     write_dxf_fast(mesh["points"], mesh["faces"], "out.dxf")
+
+=====================
+🛠 Mesh repair
+=====================
+
+``dxf_to_manifold_meshes`` splits the file into connected components, discards the ones
+with fewer than ``min_face_count`` triangles (4 by default) and repairs the non-manifold
+ones (``repair=True`` by default, ``repair=False`` returns them as they are):
+
+- triangles that are degenerate, duplicated or own an edge shared by 3+ triangles are
+  removed, then the pieces left with fewer than ``min_face_count`` triangles;
+- every hole is filled (ear clipping for small holes, a fan around the outline centroid
+  for large ones), with the orientation of the surrounding mesh.
+
+The repair runs in Rust, has no extra dependency and no copyleft license. It can drop
+geometry (the offending triangles and small pieces), and in rare intricate cases the
+result is still not manifold: a ``UserWarning`` tells so. Check a result with
+``diagnose_mesh`` (``is_manifold``, ``n_boundary_edges``, ``n_non_manifold_edges``).
+``repair_mesh`` repairs a single ``MeshWithAttributes``.
+Point and cell data are not carried over to a repaired mesh.
 
 ===============
 ⚡ Performance

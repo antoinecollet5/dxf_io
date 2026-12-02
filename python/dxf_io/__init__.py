@@ -34,6 +34,7 @@ Utilities
    :toctree: _autosummary
 
    diagnose_mesh
+   repair_mesh
    to_manifold3d
    from_manifold3d
 
@@ -47,6 +48,7 @@ from ._core import (
     dxf_to_manifold_meshes,
     from_manifold3d,
     parse_dxf_fast,
+    repair_mesh,
     to_manifold3d,
     write_dxf_fast,
 )
@@ -61,6 +63,7 @@ __all__ = [
     "dxf_to_manifold_meshes",
     "from_manifold3d",
     "parse_dxf_fast",
+    "repair_mesh",
     "to_manifold3d",
     "write_dxf_fast",
 ]

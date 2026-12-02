@@ -73,7 +73,9 @@ def _(time):
 def _(all_pts, all_tris, best_of, dxf_to_manifold_meshes, parse_dxf_fast, path, write_dxf_fast):
     timings = {
         "parse_dxf_fast": best_of(parse_dxf_fast, path),
-        "dxf_to_manifold_meshes": best_of(dxf_to_manifold_meshes, path, use_pyvista=False),
+        "dxf_to_manifold_meshes": best_of(
+            dxf_to_manifold_meshes, path, use_pyvista=False, repair=False, min_face_count=1
+        ),
         "write_dxf_fast (file)": best_of(
             write_dxf_fast, all_pts, all_tris, path.with_suffix(".out")
         ),

@@ -4,7 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+
+## [0.2.0] - 2026-12-02
+
+- Manifold diagnosis (`diagnose_mesh`: boundary and non-manifold edge counts) and repair
+  (`repair_mesh`, and `repair=True` / `min_face_count=4` in `dxf_to_manifold_meshes`),
+  implemented in Rust: removal of degenerate, duplicated and non-manifold triangles, then
+  hole filling. No extra dependency.
+
+## [0.1.0] - 2026-11-22
 
 First public release.
 

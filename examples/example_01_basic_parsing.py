@@ -74,7 +74,13 @@ def _(decimals, dxf_file, mo, parse_dxf_fast):
 
 @app.cell
 def _(decimals, dxf_file, dxf_to_manifold_meshes):
-    parts = dxf_to_manifold_meshes(dxf_file.value, use_pyvista=False, decimals=decimals.value)
+    parts = dxf_to_manifold_meshes(
+        dxf_file.value,
+        use_pyvista=False,
+        repair=False,
+        min_face_count=1,
+        decimals=decimals.value,
+    )
     return (parts,)
 
 

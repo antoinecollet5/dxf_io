@@ -88,7 +88,14 @@ def main() -> None:
         print(
             f"    -> {len(data['points'])} points, {len(data['faces'])} faces, {n_comp} components"
         )
-        timed("dxf_to_manifold_meshes", dxf_to_manifold_meshes, path, use_pyvista=False)
+        timed(
+            "dxf_to_manifold_meshes",
+            dxf_to_manifold_meshes,
+            path,
+            use_pyvista=False,
+            repair=False,
+            min_face_count=1,
+        )
         timed("write_dxf_fast -> str", write_dxf_fast, data["points"], data["faces"])
         out = Path(tmp) / "out.dxf"
         timed("write_dxf_fast -> file", write_dxf_fast, data["points"], data["faces"], out)

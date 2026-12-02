@@ -15,3 +15,6 @@ def write_dxf_string(points: npt.NDArray[np.float64], faces: npt.NDArray[np.int6
 def write_dxf_file(
     path: str | os.PathLike[str], points: npt.NDArray[np.float64], faces: npt.NDArray[np.int64]
 ) -> None: ...
+def repair_mesh(
+    points: npt.NDArray[np.float64], faces: npt.NDArray[np.int64], min_faces: int = 4
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.int64]]: ...
