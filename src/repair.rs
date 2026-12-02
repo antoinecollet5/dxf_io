@@ -343,7 +343,9 @@ fn fill_holes(points: &mut Vec<f64>, faces: &mut Vec<[u32; 3]>) {
 /// created to fill holes.
 pub fn repair(points: &[f64], faces: &[i64], min_faces: usize) -> (Vec<f64>, Vec<i64>) {
     let tris: Vec<[u32; 3]> = faces
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|t| [t[0] as u32, t[1] as u32, t[2] as u32])
         .collect();
     let mut tris = clean(&tris, min_faces);
@@ -381,7 +383,9 @@ mod tests {
 
     fn to_tris(faces: &[i64]) -> Vec<[u32; 3]> {
         faces
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| [t[0] as u32, t[1] as u32, t[2] as u32])
             .collect()
     }
